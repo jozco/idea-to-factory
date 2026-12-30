@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+
+{% block title %}{{ project.title }} | Idea2Factory Spec{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <!-- Header Card -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 mb-8">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-100">
+            <div>
+                <div class="flex items-center space-x-3 mb-2">
+                    <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <i class="fa-solid fa-file-contract mr-1.5"></i> Engineering Specification #{{ project.id }}
+                    </span>
+                    <span class="text-xs text-slate-500">
+                        <i class="fa-regular fa-calendar mr-1"></i> {{ project.created_at.strftime('%B %d, %Y') }}
+                    </span>
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">{{ project.title }}</h1>
+            </div>
+            <div class="bg-slate-900 text-white px-6 py-4 rounded-xl shadow-md flex items-center space-x-4">
+                <div class="bg-indigo-600 p-3 rounded-lg">
+                    <i class="fa-solid fa-calculator text-xl"></i>
+                </div>
+                <div>
+                    <div class="text-xs text-slate-400 font-medium">Estimated Prototype Cost</div>
+                    <div class="text-2xl font-black text-emerald-400">
+                        ${% if project.estimated_prototype_cost_usd is not none %}{{ "%.2f"|format(project.estimated_prototype_cost_usd) }}{% else %}0.00{% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Raw Idea Overview -->
+        <div class="mt-6 bg-slate-50 rounded-xl p-5 border border-slate-200/60">
+            <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Original Product Concept</h3>
+            <p class="text-slate-700 text-sm leading-relaxed italic">"{{ project.raw_idea }}"</p>
+        </div>
+
+        <!-- Executive Summary -->
+        <div class="mt-8">
+            <h2 class="text-xl font-bold text-slate-900 mb-3 flex items-center">
+                <i class="fa-solid fa-circle-info text-indigo-600 mr-2.5"></i> Executive Summary & Target Market
+            </h2>
+            <div class="text-slate-700 text-base leading-relaxed bg-indigo-50/50 p-6 rounded-xl border border-indigo-100">
+                {{ project.executive_summary }}
+            </div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <!-- Left 2 Cols: BOM, Architecture, Manufacturing -->
+        <div class="lg:col-span-2 space-y-8">
+            <!-- Hardware BOM -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+                <div class="flex items-center justify-between mb-6">
+                    <h2 class="text-xl font-bold text-slate-900 flex items-center">
+                        <i class="fa-solid fa-microchip text-indigo-600 mr-2.5"></i> Hardware Bill of Materials (BOM)
+                    </h2>
+                    <span class="text-xs font-semibold px-3 py-1 bg-slate-100 rounded-full text-slate-700">
+                        {{ project.hardware_bom|length }} Components
+                    </span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                                <th class="py-3 px-4">Component</th>
+                                <th class="py-3 px-4">Purpose</th>
+                                <th class="py-3 px-4 text-right">Est. Unit Cost</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-sm">
+                            {% set total_bom = namespace(val=0) %}
+                            {% for item in project.hardware_bom %}
+                                {% set total_bom.val = total_bom.val + item.estimated_unit_cost_usd %}
+                                <tr class="hover:bg-slate-50/80 transition">
+                                    <td class="py-3.5 px-4 font-semibold text-slate-900">{{ item.component }}</td>
+                                    <td class="py-3.5 px-4 text-slate-600">{{ item.purpose }}</td>
+                                    <td class="py-3.5 px-4 text-right font-mono font-medium text-slate-900">${{ "%.2f"|format(item.estimated_unit_cost_usd) }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr class="border-t-2 border-slate-200 bg-slate-50/50">
+                                <td colspan="2" class="py-3 px-4 font-bold text-slate-900 text-right">Total BOM Component Cost:</td>
+                                <td class="py-3 px-4 text-right font-mono font-bold text-indigo-600 text-base">${{ "%.2f"|format(total_bom.val) }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Software Architecture -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+                <h2 class="text-xl font-bold text-slate-900 mb-6 flex items-center">
+                    <i class="fa-solid fa-code text-indigo-600 mr-2.5"></i> Software & Firmware Architecture
+                </h2>
+                <div class="space-y-3">
+                    {% for arch in project.software_architecture %}
+                        <div class="flex items-start space-x-3 p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                            <div class="bg-indigo-600 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold mt-0.5 flex-shrink-0">
+                                {{ loop.index }}
+                            </div>
+                            <span class="text-slate-700 text-sm leading-relaxed">{{ arch }}</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Manufacturing Steps -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+                <h2 class="text-xl font-bold text-slate-900 mb-6 flex items-center">
+                    <i class="fa-solid fa-industry text-indigo-600 mr-2.5"></i> Manufacturing & DFM Lifecycle Steps
+                </h2>
+                <div class="space-y-4">
+                    {% for step in project.manufacturing_steps %}
+                        <div class="flex items-start space-x-4 p-4 rounded-xl bg-slate-50 border border-slate-100">
+                            <div class="bg-emerald-600 text-white w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold mt-0.5 flex-shrink-0 shadow-sm">
+                                0{{ loop.index }}
+                            </div>
+                            <span class="text-slate-700 text-sm leading-relaxed">{{ step }}</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Col: Manufacturer Quotes & Submission Form -->
+        <div class="space-y-8">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sticky top-24">
+                <h2 class="text-lg font-bold text-slate-900 mb-4 flex items-center">
+                    <i class="fa-solid fa-file-invoice-dollar text-indigo-600 mr-2"></i> Submit Quote / Proposal
+                </h2>
+                <p class="text-xs text-slate-500 mb-6">
+                    Are you a contract manufacturer, EMS provider, or PCB assembler? Submit your estimated production proposal for this project.
+                </p>
+
+                <form action="{{ url_for('submit_quote', id=project.id) }}" method="POST" class="space-y-4">
+                    <div>
+                        <label for="manufacturer_name" class="block text-xs font-semibold text-slate-700 mb-1">Manufacturer / Company Name</label>
+                        <input type="text" id="manufacturer_name" name="manufacturer_name" required
+                            class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600"
+                            placeholder="e.g. Apex EMS Solutions">
+                    </div>
+
+                    <div>
+                        <label for="company_country" class="block text-xs font-semibold text-slate-700 mb-1">Country / Location</label>
+                        <input type="text" id="company_country" name="company_country" required
+                            class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600"
+                            placeholder="e.g. Shenzhen, China">
+                    </div>
+
+                    <div>
+                        <label for="email" class="block text-xs font-semibold text-slate-700 mb-1">Contact Email</label>
+                        <input type="email" id="email" name="email" required
+                            class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600"
+                            placeholder="contact@manufacturer.com">
+                    </div>
+
+                    <div>
+                        <label for="estimated_quote_usd" class="block text-xs font-semibold text-slate-700 mb-1">Est. Quote (USD)</label>
+                        <input type="number" step="0.01" id="estimated_quote_usd" name="estimated_quote_usd" required
+                            class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600"
+                            placeholder="e.g. 12500.00">
+                    </div>
+
+                    <div>
+                        <label for="message" class="block text-xs font-semibold text-slate-700 mb-1">Proposal & Terms Message</label>
+                        <textarea id="message" name="message" rows="3" required
+                            class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-600 focus:border-indigo-600"
+                            placeholder="Include MOQs, lead times, certifications..."></textarea>
+                    </div>
+
+                    <button type="submit"
+                        class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-lg shadow transition flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-paper-plane"></i>
+                        <span>Submit Manufacturer Quote</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Submitted Quotes Section -->
+    <div class="mt-12 bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+        <h2 class="text-xl font-bold text-slate-900 mb-6 flex items-center">
+            <i class="fa-solid fa-comments-dollar text-indigo-600 mr-2.5"></i> Manufacturer Proposals & Quotes ({{ project.quotes|length }})
+        </h2>
+
+        {% if project.quotes %}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {% for quote in project.quotes %}
+                    <div class="bg-slate-50 border border-slate-200 rounded-xl p-6 relative">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-bold text-slate-900 text-base">{{ quote.manufacturer_name }}</h3>
+                            <span class="px-3 py-1 bg-emerald-100 text-emerald-800 text-xs font-bold rounded-full">
+                                ${{ "%.2f"|format(quote.estimated_quote_usd) }}
+                            </span>
+                        </div>
+                        <div class="text-xs text-slate-500 mb-4 flex items-center space-x-3">
+                            <span><i class="fa-solid fa-globe mr-1"></i> {{ quote.company_country }}</span>
+                            <span><i class="fa-solid fa-envelope mr-1"></i> {{ quote.email }}</span>
+                        </div>
+                        <p class="text-slate-700 text-sm leading-relaxed mb-4 bg-white p-3 rounded-lg border border-slate-200/60">
+                            "{{ quote.message }}"
+                        </p>
+                        <div class="text-right text-[11px] text-slate-400">
+                            Submitted on {{ quote.created_at.strftime('%b %d, %Y at %H:%M') }}
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+                <i class="fa-solid fa-file-invoice text-slate-300 text-4xl mb-3"></i>
+                <p class="text-slate-600 text-sm font-medium">No manufacturer proposals submitted yet for this project.</p>
+                <p class="text-slate-400 text-xs mt-1">Be the first manufacturer to submit a quote using the proposal form.</p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
