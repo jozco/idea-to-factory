@@ -1,8 +1,11 @@
 import os
 import json
 import time
+import csv
+import io
 from datetime import datetime
-from flask import Flask, render_template, request, redirect, url_for, flash
+from typing import Optional
+from flask import Flask, render_template, request, redirect, url_for, flash, Response
 from flask_sqlalchemy import SQLAlchemy
 from dotenv import load_dotenv
 from google import genai
@@ -40,6 +43,10 @@ class ProductSpecification(BaseModel):
     software_architecture: list[str] = Field(description="List of software architecture layers, firmware frameworks, cloud services, and companion app technologies.")
     manufacturing_steps: list[str] = Field(description="Step-by-step manufacturing and production lifecycle instructions covering rapid prototyping through tooling and mass production.")
     estimated_prototype_cost_usd: float = Field(description="Total estimated cost to build the initial working prototype in USD.")
+    mermaid_diagram: Optional[str] = Field(
+        default=None,
+        description="Valid Mermaid.js graph syntax (e.g. graph TD or flowchart LR) representing the hardware block diagram and software architecture layers. Output raw syntax only without markdown code fences (like ```mermaid) and without unescaped quotes or parentheses inside node labels."
+    )
 
 # --- Database Models ---
 class Project(db.Model):
@@ -52,6 +59,7 @@ class Project(db.Model):
     software_architecture = db.Column(db.JSON, nullable=False)
     manufacturing_steps = db.Column(db.JSON, nullable=False)
     estimated_prototype_cost_usd = db.Column(db.Float, nullable=False)
+    mermaid_diagram = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     quotes = db.relationship('ManufacturerQuote', backref='project', lazy=True, cascade="all, delete-orphan")
 
@@ -68,6 +76,12 @@ class ManufacturerQuote(db.Model):
 
 with app.app_context():
     db.create_all()
+    try:
+        with db.engine.connect() as conn:
+            conn.execute(db.text("ALTER TABLE projects ADD COLUMN mermaid_diagram TEXT;"))
+            conn.commit()
+    except Exception:
+        pass
 
 # --- Routes ---
 @app.route('/')
@@ -90,7 +104,10 @@ def generate():
     system_prompt = (
         "You are an elite Senior Hardware & Software Architect and DFM (Design for Manufacturing) Expert. "
         "Your task is to analyze raw product concepts and transform them into professional, rigorous engineering and manufacturing specifications "
-        "suitable for contract manufacturers, PCB assemblers, and firmware engineers."
+        "suitable for contract manufacturers, PCB assemblers, and firmware engineers. "
+        "You must also generate valid Mermaid.js diagram syntax (e.g. graph TD or flowchart LR) representing the hardware block diagram "
+        "and software architecture layers. Output raw Mermaid syntax only, without any markdown code fences (like ```mermaid) "
+        "and without unescaped quotes or parentheses inside node labels."
     )
 
     user_prompt = f"Project Title: {title}\n\nRaw Product Idea: {raw_idea}\n\nGenerate a comprehensive engineering and manufacturing specification following the required schema."
@@ -152,7 +169,8 @@ def generate():
             hardware_bom=spec_data.get('hardware_bom', []),
             software_architecture=spec_data.get('software_architecture', []),
             manufacturing_steps=spec_data.get('manufacturing_steps', []),
-            estimated_prototype_cost_usd=float(spec_data.get('estimated_prototype_cost_usd', 0.0))
+            estimated_prototype_cost_usd=float(spec_data.get('estimated_prototype_cost_usd', 0.0)),
+            mermaid_diagram=spec_data.get('mermaid_diagram', '')
         )
         db.session.add(project)
         db.session.commit()
@@ -169,6 +187,104 @@ def generate():
 def project_detail(id):
     project = db.get_or_404(Project, id)
     return render_template('project.html', project=project)
+
+@app.route('/project/<int:id>/export_bom')
+def export_bom(id):
+    project = db.get_or_404(Project, id)
+    
+    output = io.StringIO()
+    writer = csv.writer(output)
+    
+    writer.writerow(['Part Name', 'Category', 'Qty', 'Est. Unit Cost (USD)', 'Total Cost (USD)', 'Notes/Alternatives'])
+    
+    for item in project.hardware_bom:
+        if isinstance(item, dict):
+            comp = item.get('component', '')
+            purpose = item.get('purpose', '')
+            cost = float(item.get('estimated_unit_cost_usd', 0.0))
+        else:
+            comp = getattr(item, 'component', '')
+            purpose = getattr(item, 'purpose', '')
+            cost = float(getattr(item, 'estimated_unit_cost_usd', 0.0))
+            
+        qty = 1
+        total_cost = cost * qty
+        writer.writerow([comp, purpose, qty, f"{cost:.2f}", f"{total_cost:.2f}", "-"])
+        
+    output.seek(0)
+    
+    filename = f"BOM_Project_{project.id}_{project.title.replace(' ', '_')}.csv"
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment;filename={filename}"}
+    )
+
+@app.route('/project/<int:id>/refine', methods=['POST'])
+def refine_project(id):
+    project = db.get_or_404(Project, id)
+    instruction = request.form.get('refinement_instruction', '').strip()
+
+    if not instruction:
+        flash('Please provide a refinement instruction.', 'error')
+        return redirect(url_for('project_detail', id=id))
+
+    if not client:
+        flash('GEMINI_API_KEY is not configured on the server.', 'error')
+        return redirect(url_for('project_detail', id=id))
+
+    current_spec = {
+        "executive_summary": project.executive_summary,
+        "hardware_bom": project.hardware_bom,
+        "software_architecture": project.software_architecture,
+        "manufacturing_steps": project.manufacturing_steps,
+        "estimated_prototype_cost_usd": project.estimated_prototype_cost_usd,
+        "mermaid_diagram": project.mermaid_diagram or ""
+    }
+
+    system_prompt = (
+        "You are an elite Senior Hardware & Software Architect and DFM Expert. "
+        "You are refining an existing engineering and manufacturing specification based on user follow-up instructions. "
+        "Update the executive summary, hardware BOM, software architecture, manufacturing steps, estimated prototype cost, "
+        "and the Mermaid.js diagram to fully incorporate the user's refinement instructions without losing the rest of the context. "
+        "Output raw Mermaid syntax only without markdown code fences."
+    )
+
+    user_prompt = (
+        f"Current Engineering Specification JSON:\n{json.dumps(current_spec, indent=2)}\n\n"
+        f"User Refinement Instruction: {instruction}\n\n"
+        "Generate the updated comprehensive engineering and manufacturing specification following the required schema."
+    )
+
+    try:
+        response = client.models.generate_content(
+            model='gemini-3.5-flash',
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                response_mime_type="application/json",
+                response_schema=ProductSpecification,
+                temperature=0.3,
+            ),
+        )
+        spec_data = json.loads(response.text)
+
+        project.executive_summary = spec_data.get('executive_summary', project.executive_summary)
+        project.hardware_bom = spec_data.get('hardware_bom', project.hardware_bom)
+        project.software_architecture = spec_data.get('software_architecture', project.software_architecture)
+        project.manufacturing_steps = spec_data.get('manufacturing_steps', project.manufacturing_steps)
+        project.estimated_prototype_cost_usd = float(spec_data.get('estimated_prototype_cost_usd', project.estimated_prototype_cost_usd))
+        if spec_data.get('mermaid_diagram'):
+            project.mermaid_diagram = spec_data.get('mermaid_diagram')
+
+        db.session.commit()
+        flash('Engineering specification successfully refined!', 'success')
+        return redirect(url_for('project_detail', id=project.id))
+
+    except Exception as e:
+        app.logger.error(f"Error refining spec with Gemini: {e}")
+        flash(f'Error refining specification with Gemini AI: {str(e)}', 'error')
+        return redirect(url_for('project_detail', id=id))
 
 @app.route('/project/<int:id>/quote', methods=['POST'])
 def submit_quote(id):
