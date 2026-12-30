@@ -1,5 +1,6 @@
 import os
 import json
+import time
 from datetime import datetime
 from flask import Flask, render_template, request, redirect, url_for, flash
 from flask_sqlalchemy import SQLAlchemy
@@ -94,17 +95,52 @@ def generate():
 
     user_prompt = f"Project Title: {title}\n\nRaw Product Idea: {raw_idea}\n\nGenerate a comprehensive engineering and manufacturing specification following the required schema."
 
+    def call_gemini_with_retry(model_name):
+        for attempt in range(1, 4):
+            try:
+                return client.models.generate_content(
+                    model=model_name,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        response_mime_type="application/json",
+                        response_schema=ProductSpecification,
+                        temperature=0.3,
+                    ),
+                )
+            except Exception as e:
+                app.logger.warning(f"Attempt {attempt}/3 with model '{model_name}' failed: {e}")
+                
+                is_503 = (
+                    getattr(e, 'code', None) == 503 or
+                    getattr(e, 'status', None) == 'UNAVAILABLE' or
+                    '503' in str(e) or
+                    'UNAVAILABLE' in str(e).upper()
+                )
+                
+                if model_name == 'gemini-3.5-flash-lite' and is_503:
+                    raise e
+                    
+                if attempt < 3:
+                    time.sleep(2)
+                    continue
+                raise e
+
     try:
-        response = client.models.generate_content(
-            model='gemini-3.5-flash-lite',
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                response_mime_type="application/json",
-                response_schema=ProductSpecification,
-                temperature=0.3,
-            ),
-        )
+        try:
+            response = call_gemini_with_retry('gemini-3.5-flash-lite')
+        except Exception as e:
+            is_503 = (
+                getattr(e, 'code', None) == 503 or
+                getattr(e, 'status', None) == 'UNAVAILABLE' or
+                '503' in str(e) or
+                'UNAVAILABLE' in str(e).upper()
+            )
+            if is_503:
+                app.logger.info("gemini-3.5-flash-lite returned 503 UNAVAILABLE. Falling back to gemini-3.5-flash.")
+                response = call_gemini_with_retry('gemini-3.5-flash')
+            else:
+                raise e
         
         # Parse structured JSON response
         spec_data = json.loads(response.text)
