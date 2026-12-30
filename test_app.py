@@ -11,6 +11,13 @@ class TestGeminiRetryAndFallback(unittest.TestCase):
         with app.app.app_context():
             app.db.create_all()
 
+    def test_index_page(self):
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Idea Studio (Builder)', response.data)
+        self.assertIn(b'Quick Text Input', response.data)
+        self.assertIn(b'Inspire Me (Randomize Stack)', response.data)
+
     def tearDown(self):
         with app.app.app_context():
             app.db.drop_all()
